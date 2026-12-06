@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #f8fafc;
+    --bg-surface: #ffffff;
+    --border-hairline: #e2e8f0;
+    --ink-primary: #0f172a;
+    --ink-secondary: #475569;
+    --accent-blue: #0044ff;
+    --accent-blue-soft: rgba(0, 68, 255, 0.08);
+    --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html,
+  body {
+    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--ink-primary);
+    background-color: var(--bg-canvas);
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: -0.011em;
+  }
+
+  .font-mono-tech {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Precision architectural mathematical grid background (blue-and-white) */
+.bg-grid-paper {
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(to right, rgba(37, 99, 235, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 99, 235, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.bg-grid-paper-dense {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(to right, rgba(37, 99, 235, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 99, 235, 0.045) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Signature grounded-fact underline highlight (Mapped-inspired precision) */
+.grounded-highlight {
+  background-color: rgba(0, 68, 255, 0.08);
+  border-bottom: 1.5px solid #0044ff;
+  color: #0f172a;
+  padding: 1px 3px;
+  border-radius: 2px;
+}
+
+/* Purposeful, snappy transitions only */
+.panel-transition {
+  transition: transform 160ms var(--ease-snappy), opacity 160ms var(--ease-snappy);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-transition {
+    transition: none;
+  }
+}

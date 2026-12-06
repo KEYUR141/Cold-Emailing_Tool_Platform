@@ -50,6 +50,8 @@ class UserProfile(Base):
     target_roles: Mapped[list] = mapped_column(JSONType, default=list)
     preferred_cities: Mapped[list] = mapped_column(JSONType, default=list)
     preferred_stages: Mapped[list] = mapped_column(JSONType, default=list)
+    embedding_json: Mapped[list | None] = mapped_column(JSONType, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -80,6 +82,8 @@ class Founder(Base):
     bio: Mapped[str] = mapped_column(Text, nullable=False)
     recent_signal: Mapped[str] = mapped_column(Text, nullable=False)
     email_pattern_hint: Mapped[str] = mapped_column(String(80), default="first@domain")
+    embedding_json: Mapped[list | None] = mapped_column(JSONType, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     outreach_records: Mapped[list["OutreachRecord"]] = relationship(
         "OutreachRecord", back_populates="founder", cascade="all, delete-orphan"
@@ -101,6 +105,7 @@ class OutreachRecord(Base):
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     grounded_facts: Mapped[list] = mapped_column(JSONType, default=list)
+    rag_telemetry: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     generation_engine: Mapped[str] = mapped_column(String(60), default="rag_grounded")
 
     test_recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)

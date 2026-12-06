@@ -35,7 +35,7 @@ def list_ranked_founders(
         if row.founder_id not in status_by_founder:
             status_by_founder[row.founder_id] = row.status
 
-    semantic_scores = compute_semantic_scores(profile, founders)
+    semantic_scores, _retrieval_meta = compute_semantic_scores(profile, founders, db=db)
 
     scored: list[dict] = []
     for founder in founders:
@@ -124,7 +124,7 @@ def get_founder_detail(
 
     profile = db.query(UserProfile).filter(UserProfile.user_id == current_user.id).first()
     all_founders = db.query(Founder).all()
-    semantic_scores = compute_semantic_scores(profile, all_founders)
+    semantic_scores, _retrieval_meta = compute_semantic_scores(profile, all_founders, db=db)
 
     ranked = []
     for f in all_founders:

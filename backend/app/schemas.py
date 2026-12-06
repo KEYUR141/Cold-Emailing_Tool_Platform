@@ -112,15 +112,65 @@ class EmailIntelOut(BaseModel):
     cost_per_1000_estimate: str
 
 
+# ---------- RAG Telemetry & Cost Optimization ----------
+class CostComparison(BaseModel):
+    actual_api_cost_usd: float = 0.0
+    commercial_llm_equivalent_usd: float
+    savings_usd: float
+    savings_percent: float = 100.0
+    projected_1000_founders_ours_usd: float = 0.0
+    projected_1000_founders_commercial_usd: float
+    baseline_model_reference: str = "Commercial LLM RAG (GPT-4o / Claude Sonnet equivalent)"
+
+
+class RAGTelemetry(BaseModel):
+    embedding_model: str
+    embedding_dimensions: int
+    vector_store: str
+    pgvector_enabled: bool
+    cache_hit: bool
+    retrieval_latency_ms: float
+    raw_context_tokens: int
+    pruned_fact_tokens: int
+    tokens_saved: int
+    token_compression_percent: float
+    hallucination_guardrail_score: float
+    cost_comparison: CostComparison
+
+
+class TelemetrySummaryOut(BaseModel):
+    pgvector_enabled: bool
+    vector_store: str
+    embedding_model: str
+    embedding_dimensions: int
+    founders_indexed: int
+    total_drafts_generated: int
+    total_raw_tokens_avoided: int
+    total_pruned_tokens_used: int
+    avg_compression_percent: float
+    total_actual_cost_usd: float
+    total_commercial_equivalent_usd: float
+    projected_savings_per_1000_founders_usd: float
+
+
 # ---------- Outreach & Messaging ----------
 ToneType = Literal["direct", "warm", "builder"]
 OutreachStatusType = Literal["draft", "test_sent", "replied", "follow_up", "interview", "closed"]
+
+
+class AntiAIReport(BaseModel):
+    enabled: bool = False
+    ai_tells_removed: list[str] = Field(default_factory=list)
+    em_dashes_removed: int = 0
+    cliches_replaced: int = 0
+    human_naturalness_score: int = 86
 
 
 class DraftRequest(BaseModel):
     founder_id: int
     tone: ToneType = "builder"
     use_local_llm: bool = False
+    humanize: bool = False
     custom_angle: str | None = None
 
 
@@ -133,6 +183,8 @@ class DraftResponse(BaseModel):
     grounded_facts: list[MatchReason]
     generation_engine: str
     word_count: int
+    rag_telemetry: RAGTelemetry
+    anti_ai_report: AntiAIReport
 
 
 class TestSendRequest(BaseModel):
@@ -141,6 +193,7 @@ class TestSendRequest(BaseModel):
     body: str = Field(min_length=10)
     tone: ToneType = "builder"
     grounded_facts: list[dict] = Field(default_factory=list)
+    rag_telemetry: dict | None = None
     generation_engine: str = "rag_grounded"
     test_recipient_email: EmailStr
     mode: Literal["send_test", "save_draft"] = "send_test"

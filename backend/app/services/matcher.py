@@ -1,12 +1,18 @@
 import math
 import re
+import time
 from collections import Counter
 import numpy as np
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+from app import database
 from app.models import Founder, UserProfile
 from app.schemas import MatchReason
 
-# Lazy-loaded open-source ONNX embedding engine (zero API keys)
+EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
+EMBEDDING_DIMS = 384
+
 _EMBEDDING_MODEL = None
 _EMBEDDING_TRIED = False
 _FOUNDER_VECTOR_CACHE: dict[int, np.ndarray] = {}
@@ -19,13 +25,13 @@ def _get_embedding_model():
     _EMBEDDING_TRIED = True
     try:
         from fastembed import TextEmbedding
-        _EMBEDDING_MODEL = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+        _EMBEDDING_MODEL = TextEmbedding(model_name=EMBEDDING_MODEL_NAME)
     except Exception:
         _EMBEDDING_MODEL = None
     return _EMBEDDING_MODEL
 
 
-def _founder_document(founder: Founder) -> str:
+def founder_document(founder: Founder) -> str:
     return (
         f"{founder.name}, {founder.role} at {founder.company} ({founder.sector}, {founder.stage}, {founder.city}). "
         f"{founder.company_one_liner} "
@@ -36,9 +42,10 @@ def _founder_document(founder: Founder) -> str:
     )
 
 
-def _profile_document(profile: UserProfile | None) -> str:
+def profile_document(profile: UserProfile | None) -> str:
     if not profile:
         return "Full-stack AI software engineer interested in Indian startups, React, Python, FastAPI, AI agents, DevTools, FinTech."
+    raw_snippet = (profile.raw_resume_text or "")[:1200]
     return (
         f"Education: {', '.join(profile.education or [])} {profile.school_short_name or ''}. "
         f"Past companies: {', '.join(profile.past_companies or [])}. "
@@ -47,8 +54,46 @@ def _profile_document(profile: UserProfile | None) -> str:
         f"Target roles: {', '.join(profile.target_roles or [])}. "
         f"Preferred cities: {', '.join(profile.preferred_cities or [])}. "
         f"Preferred stages: {', '.join(profile.preferred_stages or [])}. "
-        f"Bio: {profile.short_bio or ''}"
-    )
+        f"Bio: {profile.short_bio or ''} {raw_snippet}"
+    ).strip()
+
+
+def _to_pgvector_literal(vec: np.ndarray) -> str:
+    return "[" + ",".join(f"{float(x):.6f}" for x in vec.tolist()) + "]"
+
+
+def _persist_founder_embeddings(db: Session | None, updates: list[tuple[Founder, np.ndarray]]) -> None:
+    if not db or not updates:
+        return
+    try:
+        for founder, vec in updates:
+            vec_list = [round(float(x), 6) for x in vec.tolist()]
+            founder.embedding_json = vec_list
+            founder.embedding_model = EMBEDDING_MODEL_NAME
+            if database.PGVECTOR_ENABLED:
+                db.execute(
+                    text("UPDATE founders SET embedding = CAST(:vec AS vector) WHERE id = :fid"),
+                    {"vec": _to_pgvector_literal(vec), "fid": founder.id},
+                )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+def _persist_profile_embedding(db: Session | None, profile: UserProfile | None, vec: np.ndarray) -> None:
+    if not db or not profile:
+        return
+    try:
+        profile.embedding_json = [round(float(x), 6) for x in vec.tolist()]
+        profile.embedding_model = EMBEDDING_MODEL_NAME
+        if database.PGVECTOR_ENABLED:
+            db.execute(
+                text("UPDATE user_profiles SET embedding = CAST(:vec AS vector) WHERE id = :pid"),
+                {"vec": _to_pgvector_literal(vec), "pid": profile.id},
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _tfidf_cosine(text_a: str, text_b: str) -> float:
@@ -66,42 +111,109 @@ def _tfidf_cosine(text_a: str, text_b: str) -> float:
     return dot / (norm_a * norm_b)
 
 
-def compute_semantic_scores(profile: UserProfile | None, founders: list[Founder]) -> dict[int, float]:
-    """Compute dense vector cosine similarity using open-source fastembed (BGE-small ONNX),
-    falling back gracefully to TF-IDF cosine if model weights are unavailable offline."""
-    profile_text = _profile_document(profile)
+def compute_semantic_scores(
+    profile: UserProfile | None,
+    founders: list[Founder],
+    db: Session | None = None,
+) -> tuple[dict[int, float], dict]:
+    """Compute dense 384-dim cosine similarity using open-source fastembed (BGE-small ONNX),
+    persisted in PostgreSQL pgvector (with automatic JSONB/TF-IDF fallback).
+    Returns: (scores_by_founder_id, retrieval_meta)
+    """
+    t0 = time.perf_counter()
+    prof_text = profile_document(profile)
     model = _get_embedding_model()
+    cache_hit = False
 
     if model is not None:
         try:
-            user_vec = next(iter(model.embed([profile_text])))
-            user_vec = np.asarray(user_vec, dtype=np.float32)
+            user_vec = np.asarray(next(iter(model.embed([prof_text]))), dtype=np.float32)
             user_norm = float(np.linalg.norm(user_vec)) or 1.0
+            _persist_profile_embedding(db, profile, user_vec)
 
-            missing = [f for f in founders if f.id not in _FOUNDER_VECTOR_CACHE]
-            if missing:
-                docs = [_founder_document(f) for f in missing]
-                for founder, vec in zip(missing, model.embed(docs)):
-                    _FOUNDER_VECTOR_CACHE[founder.id] = np.asarray(vec, dtype=np.float32)
+            # Hydrate cache from DB or compute missing founder embeddings once
+            to_compute: list[Founder] = []
+            for f in founders:
+                if f.id in _FOUNDER_VECTOR_CACHE:
+                    continue
+                if f.embedding_json and len(f.embedding_json) == EMBEDDING_DIMS:
+                    _FOUNDER_VECTOR_CACHE[f.id] = np.asarray(f.embedding_json, dtype=np.float32)
+                else:
+                    to_compute.append(f)
+
+            if not to_compute:
+                cache_hit = True
+            else:
+                docs = [founder_document(f) for f in to_compute]
+                new_pairs: list[tuple[Founder, np.ndarray]] = []
+                for founder, vec in zip(to_compute, model.embed(docs)):
+                    arr = np.asarray(vec, dtype=np.float32)
+                    _FOUNDER_VECTOR_CACHE[founder.id] = arr
+                    new_pairs.append((founder, arr))
+                _persist_founder_embeddings(db, new_pairs)
 
             scores: dict[int, float] = {}
-            for founder in founders:
-                f_vec = _FOUNDER_VECTOR_CACHE[founder.id]
-                f_norm = float(np.linalg.norm(f_vec)) or 1.0
-                cos = float(np.dot(user_vec, f_vec) / (user_norm * f_norm))
-                # BGE cosine typically lies in [0.45, 0.88]; normalize cleanly to [0, 1]
-                normalized = max(0.0, min(1.0, (cos - 0.42) / 0.43))
-                scores[founder.id] = normalized
-            return scores
+            used_pgvector_query = False
+
+            # Native PostgreSQL pgvector cosine distance query (<=>) when enabled
+            if db is not None and database.PGVECTOR_ENABLED and founders:
+                try:
+                    founder_ids = [f.id for f in founders]
+                    rows = db.execute(
+                        text(
+                            "SELECT id, 1 - (embedding <=> CAST(:qvec AS vector)) AS cosine_sim "
+                            "FROM founders WHERE id = ANY(:fids) AND embedding IS NOT NULL"
+                        ),
+                        {"qvec": _to_pgvector_literal(user_vec), "fids": founder_ids},
+                    ).fetchall()
+                    if len(rows) == len(founders):
+                        used_pgvector_query = True
+                        for fid, cos in rows:
+                            normalized = max(0.0, min(1.0, (float(cos) - 0.42) / 0.43))
+                            scores[int(fid)] = normalized
+                except Exception:
+                    used_pgvector_query = False
+
+            if not used_pgvector_query:
+                for founder in founders:
+                    f_vec = _FOUNDER_VECTOR_CACHE[founder.id]
+                    f_norm = float(np.linalg.norm(f_vec)) or 1.0
+                    cos = float(np.dot(user_vec, f_vec) / (user_norm * f_norm))
+                    normalized = max(0.0, min(1.0, (cos - 0.42) / 0.43))
+                    scores[founder.id] = normalized
+
+            latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+            vector_store = (
+                "PostgreSQL pgvector (HNSW vector(384) <=>)"
+                if used_pgvector_query
+                else "PostgreSQL JSONB + In-Memory Vector Cache"
+            )
+            return scores, {
+                "embedding_model": f"{EMBEDDING_MODEL_NAME} (ONNX)",
+                "embedding_dimensions": EMBEDDING_DIMS,
+                "vector_store": vector_store,
+                "pgvector_enabled": database.PGVECTOR_ENABLED,
+                "cache_hit": cache_hit,
+                "retrieval_latency_ms": latency_ms,
+            }
         except Exception:
             pass
 
-    # Fallback: TF-IDF cosine
+    # Graceful offline fallback: TF-IDF cosine
     scores = {}
     for founder in founders:
-        raw_cos = _tfidf_cosine(profile_text, _founder_document(founder))
+        raw_cos = _tfidf_cosine(prof_text, founder_document(founder))
         scores[founder.id] = max(0.0, min(1.0, raw_cos * 2.2))
-    return scores
+
+    latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+    return scores, {
+        "embedding_model": "TF-IDF Cosine (Offline Fallback)",
+        "embedding_dimensions": 0,
+        "vector_store": "PostgreSQL + In-Memory TF-IDF",
+        "pgvector_enabled": database.PGVECTOR_ENABLED,
+        "cache_hit": True,
+        "retrieval_latency_ms": latency_ms,
+    }
 
 
 def _normalize_list(items: list[str] | None) -> list[str]:
@@ -131,7 +243,7 @@ def score_founder_for_profile(
     founder_companies = _normalize_list(founder.past_companies)
     founder_focus = _normalize_list(founder.skills_and_focus)
 
-    # 1. Alumni / Education overlap (highest warm-intro signal)
+    # 1. Alumni / Education overlap
     for ue in user_edu:
         for fe in founder_edu:
             if ue.lower() in fe.lower() or fe.lower() in ue.lower():
@@ -199,7 +311,7 @@ def score_founder_for_profile(
             )
         )
 
-    # 5. City & Stage preference fit
+    # 5. City & Stage fit
     if any(c.lower() in founder.city.lower() for c in user_cities):
         structured_points += 8
         reasons.append(
@@ -227,10 +339,8 @@ def score_founder_for_profile(
     structured_score = int(min(100, structured_points))
     semantic_score = int(round(semantic_ratio * 100))
 
-    # Hybrid weighted score
     combined = int(round(structured_score * 0.60 + semantic_score * 0.40))
     if not profile or (not user_skills and not user_interests and not user_edu):
-        # Baseline ranking before profile is filled
         combined = max(52, min(84, int(round(semantic_score * 0.7 + 28))))
 
     if not reasons:

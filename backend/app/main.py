@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, init_pgvector_extension
 from app.models import Founder
 from app.routers import auth, founders, outreach, profile
 
@@ -39,6 +39,7 @@ def seed_founders():
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    init_pgvector_extension()
     seed_founders()
     yield
 
@@ -73,9 +74,11 @@ app.include_router(outreach.router)
 
 @app.get("/api/health")
 def health():
+    from app import database
     return {
         "status": "ok",
         "service": "foundrmap-backend",
         "db_host": settings.DB_HOST,
         "db_name": settings.DB_NAME,
+        "pgvector_enabled": database.PGVECTOR_ENABLED,
     }

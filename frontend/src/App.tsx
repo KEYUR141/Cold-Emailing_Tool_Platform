@@ -5,6 +5,7 @@ import {
   Users,
   Mail,
   Kanban,
+  Orbit,
   LogOut,
   Loader2,
 } from 'lucide-react';
@@ -24,13 +25,15 @@ import { ProfileView } from './components/ProfileView';
 import { PeopleView } from './components/PeopleView';
 import { MessagesView } from './components/MessagesView';
 import { PipelineView } from './components/PipelineView';
+import { EmbeddingMapView } from './components/EmbeddingMapView';
 
-type TabKey = 'overview' | 'profile' | 'people' | 'messages' | 'pipeline';
+type TabKey = 'overview' | 'profile' | 'people' | 'vectormap' | 'messages' | 'pipeline';
 
 const NAV_ITEMS: Array<{ key: TabKey; label: string; icon: typeof LayoutGrid }> = [
   { key: 'overview', label: 'Overview', icon: LayoutGrid },
   { key: 'profile', label: 'Profile', icon: UserCheck },
   { key: 'people', label: 'People', icon: Users },
+  { key: 'vectormap', label: 'Vector Map', icon: Orbit },
   { key: 'messages', label: 'Messages', icon: Mail },
   { key: 'pipeline', label: 'Pipeline', icon: Kanban },
 ];
@@ -252,6 +255,9 @@ export default function App() {
               onFilterChange={handleFilterFounders}
               onDraftForFounder={openDraftForFounder}
             />
+          )}
+          {activeTab === 'vectormap' && (
+            <EmbeddingMapView onDraftForFounder={openDraftForFounder} />
           )}
           {activeTab === 'messages' && (
             <MessagesView

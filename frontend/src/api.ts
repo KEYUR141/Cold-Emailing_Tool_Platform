@@ -2,6 +2,7 @@ import type {
   AuthResponse,
   DraftResponse,
   EmailIntel,
+  EmbeddingMapData,
   FilterOptions,
   FounderDetail,
   FounderSummary,
@@ -102,6 +103,7 @@ export const api = {
     return request<FounderSummary[]>(`/api/founders${suffix}`);
   },
   getFounderDetail: (id: number) => request<FounderDetail>(`/api/founders/${id}`),
+  getEmbeddingMap: () => request<EmbeddingMapData>('/api/founders/embedding-map'),
   getEmailIntel: (id: number) => request<EmailIntel>(`/api/founders/${id}/email-intel`),
 
   // Outreach & RAG Telemetry

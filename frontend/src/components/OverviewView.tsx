@@ -1,7 +1,7 @@
 import { ArrowUpRight, Cpu, Database, FileText, Mail, Users } from 'lucide-react';
 import type { FounderSummary, OutreachRecord, TelemetrySummary, UserProfile } from '../types';
 
-type TabKey = 'overview' | 'profile' | 'people' | 'messages' | 'pipeline';
+type TabKey = 'overview' | 'profile' | 'people' | 'vectormap' | 'messages' | 'pipeline';
 
 interface OverviewViewProps {
   profile: UserProfile | null;

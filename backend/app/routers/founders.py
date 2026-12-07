@@ -4,9 +4,20 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import Founder, OutreachRecord, User, UserProfile
-from app.schemas import EmailIntelOut, FounderDetailOut, FounderSummaryOut
+from app.schemas import (
+    EmailIntelOut,
+    EmbeddingMapOut,
+    EmbeddingPoint,
+    FounderDetailOut,
+    FounderSummaryOut,
+    UserEmbeddingPoint,
+)
 from app.services.email_intel import inspect_founder_email_intel
-from app.services.matcher import compute_semantic_scores, score_founder_for_profile
+from app.services.matcher import (
+    compute_semantic_scores,
+    project_embeddings_3d,
+    score_founder_for_profile,
+)
 
 router = APIRouter(prefix="/api/founders", tags=["founders"])
 
@@ -110,6 +121,66 @@ def get_filter_options(
     stages = sorted({f.stage for f in founders})
     cities = sorted({f.city for f in founders})
     return {"sectors": sectors, "stages": stages, "cities": cities, "total_founders": len(founders)}
+
+
+@router.get("/embedding-map", response_model=EmbeddingMapOut)
+def get_embedding_map(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    founders = db.query(Founder).all()
+    profile = db.query(UserProfile).filter(UserProfile.user_id == current_user.id).first()
+
+    user_xyz, founder_coords, variance_pct, meta = project_embeddings_3d(profile, founders, db=db)
+    sem_scores, _ = compute_semantic_scores(profile, founders, db=db)
+
+    scored = []
+    for f in founders:
+        ms, ss, sts, pc, _ = score_founder_for_profile(profile, f, sem_scores.get(f.id, 0.5))
+        scored.append((f, ms, ss, sts, pc))
+    scored.sort(key=lambda x: (x[1], x[3], x[2]), reverse=True)
+
+    points: list[EmbeddingPoint] = []
+    for rank, (f, ms, ss, sts, pc) in enumerate(scored, start=1):
+        x, y, z, raw_cos = founder_coords.get(f.id, (0.0, 0.0, 0.0, ss / 100.0))
+        points.append(
+            EmbeddingPoint(
+                id=f.id,
+                rank=rank,
+                name=f.name,
+                role=f.role,
+                company=f.company,
+                sector=f.sector,
+                stage=f.stage,
+                city=f.city,
+                match_score=ms,
+                semantic_score=ss,
+                structured_score=sts,
+                primary_connection=pc,
+                cosine_similarity=raw_cos,
+                x=x,
+                y=y,
+                z=z,
+            )
+        )
+
+    return EmbeddingMapOut(
+        embedding_model=meta.get("embedding_model", "BAAI/bge-small-en-v1.5 (ONNX)"),
+        embedding_dimensions=int(meta.get("embedding_dimensions", 384)),
+        vector_store=meta.get("vector_store", "PostgreSQL pgvector"),
+        pgvector_enabled=bool(meta.get("pgvector_enabled", False)),
+        projection_method="SVD Principal Component Analysis (384d -> 3D)",
+        variance_explained_percent=variance_pct,
+        user_point=UserEmbeddingPoint(
+            label=f"{current_user.full_name} (Your Resume)",
+            school=profile.school_short_name if profile else None,
+            skills_count=len(profile.skills or []) if profile else 0,
+            x=user_xyz[0],
+            y=user_xyz[1],
+            z=user_xyz[2],
+        ),
+        founder_points=points,
+    )
 
 
 @router.get("/{founder_id}", response_model=FounderDetailOut)

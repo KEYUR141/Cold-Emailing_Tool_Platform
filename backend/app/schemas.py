@@ -112,6 +112,45 @@ class EmailIntelOut(BaseModel):
     cost_per_1000_estimate: str
 
 
+class EmbeddingPoint(BaseModel):
+    id: int
+    rank: int
+    name: str
+    role: str
+    company: str
+    sector: str
+    stage: str
+    city: str
+    match_score: int
+    semantic_score: int
+    structured_score: int
+    primary_connection: str
+    cosine_similarity: float
+    x: float
+    y: float
+    z: float
+
+
+class UserEmbeddingPoint(BaseModel):
+    label: str
+    school: str | None = None
+    skills_count: int
+    x: float
+    y: float
+    z: float
+
+
+class EmbeddingMapOut(BaseModel):
+    embedding_model: str
+    embedding_dimensions: int
+    vector_store: str
+    pgvector_enabled: bool
+    projection_method: str
+    variance_explained_percent: list[float]
+    user_point: UserEmbeddingPoint
+    founder_points: list[EmbeddingPoint]
+
+
 # ---------- RAG Telemetry & Cost Optimization ----------
 class CostComparison(BaseModel):
     actual_api_cost_usd: float = 0.0

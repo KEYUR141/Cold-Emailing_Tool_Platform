@@ -180,3 +180,42 @@ export interface FilterOptions {
   cities: string[];
   total_founders: number;
 }
+
+export interface EmbeddingPoint {
+  id: number;
+  rank: number;
+  name: string;
+  role: string;
+  company: string;
+  sector: string;
+  stage: string;
+  city: string;
+  match_score: number;
+  semantic_score: number;
+  structured_score: number;
+  primary_connection: string;
+  cosine_similarity: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface UserEmbeddingPoint {
+  label: string;
+  school: string | null;
+  skills_count: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface EmbeddingMapData {
+  embedding_model: string;
+  embedding_dimensions: number;
+  vector_store: string;
+  pgvector_enabled: boolean;
+  projection_method: string;
+  variance_explained_percent: number[];
+  user_point: UserEmbeddingPoint;
+  founder_points: EmbeddingPoint[];
+}

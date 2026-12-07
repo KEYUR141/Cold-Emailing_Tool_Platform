@@ -31,7 +31,11 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:3b"
 
-    # Optional SMTP for Test Send (Ethereal sandbox used automatically if blank)
+    # Gmail App Password Setup (for Safe Test Send to your own inbox)
+    GMAIL_ADDRESS: str = ""
+    GMAIL_APP_PASSWORD: str = ""
+
+    # Legacy optional SMTP fallback (Ethereal sandbox used automatically if blank)
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
